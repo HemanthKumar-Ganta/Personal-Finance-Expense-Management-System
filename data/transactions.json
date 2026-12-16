@@ -1,0 +1,10 @@
+[
+    {
+        "transaction_id": "TXN0001",
+        "transaction_type": "income",
+        "amount": "2000.00",
+        "category": "Freelance",
+        "date": "2026-10-10",
+        "description": "For helping to someone"
+    }
+]

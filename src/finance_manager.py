@@ -2,18 +2,21 @@ import json
 from pathlib import Path
 from decimal import Decimal
 
-from transaction import Transaction
-from validators import (
+from .transaction import Transaction
+from .validators import (
     validate_transaction_id, validate_transaction_type, validate_amount,
     validate_category, validate_date, validate_description
 )
 
 
 class FinanceManager:
-    """Stores transactions and performs finance-management operations."""
+    """Loads, stores, searches and manages financial transactions."""
 
-    def __init__(self, file_path="transactions.json"):
+    def __init__(self, file_path=None):
+        if file_path is None:
+            file_path = Path(__file__).resolve().parent.parent / "data" / "transactions.json"
         self.file_path = Path(file_path)
+        self.file_path.parent.mkdir(parents=True, exist_ok=True)
         self.transactions = []
         self.load_transactions()
 
@@ -34,8 +37,7 @@ class FinanceManager:
         if not isinstance(records, list):
             raise ValueError("Transaction file must contain a JSON list.")
 
-        loaded = []
-        seen_ids = set()
+        loaded, seen_ids = [], set()
         for record in records:
             if not isinstance(record, dict):
                 raise ValueError("Every transaction record must be a JSON object.")
@@ -52,7 +54,6 @@ class FinanceManager:
                 raise ValueError(f"Duplicate transaction ID in file: {transaction.transaction_id}")
             seen_ids.add(transaction.transaction_id)
             loaded.append(transaction)
-
         self.transactions = loaded
 
     def save_transactions(self):
@@ -66,17 +67,14 @@ class FinanceManager:
     def generate_transaction_id(self):
         highest = 0
         for transaction in self.transactions:
-            match = transaction.transaction_id.removeprefix("TXN")
-            if match.isdigit():
-                highest = max(highest, int(match))
+            suffix = transaction.transaction_id.removeprefix("TXN")
+            if suffix.isdigit():
+                highest = max(highest, int(suffix))
         return f"TXN{highest + 1:04d}"
 
     def find_transaction(self, transaction_id):
         transaction_id = validate_transaction_id(transaction_id)
-        for transaction in self.transactions:
-            if transaction.transaction_id == transaction_id:
-                return transaction
-        return None
+        return next((t for t in self.transactions if t.transaction_id == transaction_id), None)
 
     def add_transaction(self, transaction_type, amount, category, date, description):
         transaction_type = validate_transaction_type(transaction_type)
@@ -84,7 +82,6 @@ class FinanceManager:
         category = validate_category(category, transaction_type)
         date = validate_date(date)
         description = validate_description(description)
-
         transaction = Transaction(
             self.generate_transaction_id(), transaction_type, amount,
             category, date, description
@@ -97,21 +94,18 @@ class FinanceManager:
         if transaction_type is None:
             return self.transactions.copy()
         transaction_type = validate_transaction_type(transaction_type)
-        return [
-            transaction for transaction in self.transactions
-            if transaction.transaction_type == transaction_type
-        ]
+        return [t for t in self.transactions if t.transaction_type == transaction_type]
 
     def search_transactions(self, keyword):
-        keyword = str(keyword).strip().lower()
+        keyword = str(keyword).strip().casefold()
         if not keyword:
             raise ValueError("Search keyword cannot be empty.")
         return [
-            transaction for transaction in self.transactions
-            if keyword in transaction.transaction_id.lower()
-            or keyword in transaction.category.lower()
-            or keyword in transaction.description.lower()
-            or keyword in transaction.date
+            t for t in self.transactions
+            if keyword in t.transaction_id.casefold()
+            or keyword in t.category.casefold()
+            or keyword in t.description.casefold()
+            or keyword in t.date
         ]
 
     def update_transaction(self, transaction_id, transaction_type=None, amount=None,
@@ -119,11 +113,7 @@ class FinanceManager:
         transaction = self.find_transaction(transaction_id)
         if transaction is None:
             return False
-
-        new_type = (
-            validate_transaction_type(transaction_type)
-            if transaction_type is not None else transaction.transaction_type
-        )
+        new_type = validate_transaction_type(transaction_type) if transaction_type is not None else transaction.transaction_type
         new_amount = validate_amount(amount) if amount is not None else transaction.amount
         new_category = (
             validate_category(category, new_type)
@@ -131,19 +121,8 @@ class FinanceManager:
             else transaction.category
         )
         new_date = validate_date(date) if date is not None else transaction.date
-        new_description = (
-            validate_description(description)
-            if description is not None else transaction.description
-        )
-
-        # Validate all proposed values before changing the existing record.
-        transaction.update(
-            transaction_type=new_type,
-            amount=new_amount,
-            category=new_category,
-            date=new_date,
-            description=new_description
-        )
+        new_description = validate_description(description) if description is not None else transaction.description
+        transaction.update(new_type, new_amount, new_category, new_date, new_description)
         self.save_transactions()
         return True
 
@@ -156,16 +135,10 @@ class FinanceManager:
         return True
 
     def total_income(self):
-        return sum(
-            (t.amount for t in self.transactions if t.transaction_type == "income"),
-            Decimal("0.00")
-        )
+        return sum((t.amount for t in self.transactions if t.transaction_type == "income"), Decimal("0.00"))
 
     def total_expenses(self):
-        return sum(
-            (t.amount for t in self.transactions if t.transaction_type == "expense"),
-            Decimal("0.00")
-        )
+        return sum((t.amount for t in self.transactions if t.transaction_type == "expense"), Decimal("0.00"))
 
     def current_balance(self):
         return self.total_income() - self.total_expenses()
@@ -174,38 +147,23 @@ class FinanceManager:
         totals = {}
         for transaction in self.transactions:
             if transaction.transaction_type == "expense":
-                totals[transaction.category] = (
-                    totals.get(transaction.category, Decimal("0.00")) + transaction.amount
-                )
+                totals[transaction.category] = totals.get(transaction.category, Decimal("0.00")) + transaction.amount
         return totals
 
     def monthly_transactions(self, year, month):
-        year = str(year).strip()
+        year, month = str(year).strip(), str(month).strip()
         if not (year.isdigit() and len(year) == 4):
             raise ValueError("Year must contain four digits.")
-        month = str(month).strip()
         if not (month.isdigit() and 1 <= int(month) <= 12):
             raise ValueError("Month must be between 01 and 12.")
-        month = f"{int(month):02d}"
-        prefix = f"{year}-{month}-"
+        prefix = f"{year}-{int(month):02d}-"
         return [t for t in self.transactions if t.date.startswith(prefix)]
 
     def monthly_summary(self, year, month):
         records = self.monthly_transactions(year, month)
-        income = sum(
-            (t.amount for t in records if t.transaction_type == "income"),
-            Decimal("0.00")
-        )
-        expenses = sum(
-            (t.amount for t in records if t.transaction_type == "expense"),
-            Decimal("0.00")
-        )
-        return {
-            "transactions": records,
-            "income": income,
-            "expenses": expenses,
-            "balance": income - expenses
-        }
+        income = sum((t.amount for t in records if t.transaction_type == "income"), Decimal("0.00"))
+        expenses = sum((t.amount for t in records if t.transaction_type == "expense"), Decimal("0.00"))
+        return {"transactions": records, "income": income, "expenses": expenses, "balance": income - expenses}
 
     def highest_expense(self):
         expenses = [t for t in self.transactions if t.transaction_type == "expense"]

@@ -1,17 +1,17 @@
-from decimal import Decimal, InvalidOperation
-
-from finance_manager import FinanceManager
-from reports import (
-    display_transactions, display_financial_summary,
-    display_category_report, display_monthly_report,
-    display_highest_expense
+from src.finance_manager import FinanceManager
+from src.reports import (
+    display_transactions,
+    display_financial_summary,
+    display_category_report,
+    display_monthly_report,
+    display_highest_expense,
 )
-from validators import (
+from src.validators import (
     validate_amount, validate_date, validate_category,
     validate_description, validate_transaction_id,
-    validate_transaction_type
+    validate_transaction_type,
 )
-from categories import INCOME_CATEGORIES, EXPENSE_CATEGORIES
+from src.categories import INCOME_CATEGORIES, EXPENSE_CATEGORIES
 
 
 def read_non_empty(prompt):
@@ -24,18 +24,18 @@ def read_non_empty(prompt):
 
 def read_transaction_type():
     while True:
-        value = input("Enter type (income/expense): ").strip().lower()
         try:
-            return validate_transaction_type(value)
+            return validate_transaction_type(
+                input("Enter type (income/expense): ").strip().lower()
+            )
         except ValueError as error:
             print(error)
 
 
 def read_amount():
     while True:
-        value = input("Enter amount: ").strip()
         try:
-            return validate_amount(value)
+            return validate_amount(input("Enter amount: ").strip())
         except ValueError as error:
             print(error)
 
@@ -44,36 +44,32 @@ def read_category(transaction_type):
     allowed = INCOME_CATEGORIES if transaction_type == "income" else EXPENSE_CATEGORIES
     print("Available categories:", ", ".join(allowed))
     while True:
-        value = input("Enter category: ").strip()
         try:
-            return validate_category(value, transaction_type)
+            return validate_category(input("Enter category: ").strip(), transaction_type)
         except ValueError as error:
             print(error)
 
 
 def read_date():
     while True:
-        value = input("Enter date (YYYY-MM-DD): ").strip()
         try:
-            return validate_date(value)
+            return validate_date(input("Enter date (YYYY-MM-DD): ").strip())
         except ValueError as error:
             print(error)
 
 
 def read_description():
     while True:
-        value = input("Enter description: ").strip()
         try:
-            return validate_description(value)
+            return validate_description(input("Enter description: ").strip())
         except ValueError as error:
             print(error)
 
 
 def read_transaction_id():
     while True:
-        value = input("Enter transaction ID (e.g. TXN0001): ").strip()
         try:
-            return validate_transaction_id(value)
+            return validate_transaction_id(input("Enter transaction ID (e.g. TXN0001): ").strip())
         except ValueError as error:
             print(error)
 
@@ -92,9 +88,7 @@ def add_transaction(manager):
 
 
 def view_menu(manager):
-    print("\n1. View all transactions")
-    print("2. View income transactions")
-    print("3. View expense transactions")
+    print("\n1. View all transactions\n2. View income transactions\n3. View expense transactions")
     choice = input("Enter choice: ").strip()
     if choice == "1":
         display_transactions(manager.view_transactions())
@@ -108,8 +102,7 @@ def view_menu(manager):
 
 def search_transaction(manager):
     keyword = read_non_empty("Enter ID, category, date, or description keyword: ")
-    results = manager.search_transactions(keyword)
-    display_transactions(results)
+    display_transactions(manager.search_transactions(keyword))
 
 
 def update_transaction(manager):
@@ -126,36 +119,35 @@ def update_transaction(manager):
     print(f"Current date: {transaction.date}")
     print(f"Current description: {transaction.description}")
 
-    new_type_input = input("New type (income/expense): ").strip()
-    new_type = validate_transaction_type(new_type_input) if new_type_input else None
-    effective_type = new_type or transaction.transaction_type
+    try:
+        type_input = input("New type (income/expense): ").strip().lower()
+        new_type = validate_transaction_type(type_input) if type_input else None
+        effective_type = new_type or transaction.transaction_type
 
-    amount_input = input("New amount: ").strip()
-    new_amount = validate_amount(amount_input) if amount_input else None
+        amount_input = input("New amount: ").strip()
+        new_amount = validate_amount(amount_input) if amount_input else None
 
-    category_input = input("New category: ").strip()
-    new_category = (
-        validate_category(category_input, effective_type)
-        if category_input else (
-            transaction.category if effective_type == transaction.transaction_type else None
+        category_input = input("New category: ").strip()
+        new_category = (
+            validate_category(category_input, effective_type)
+            if category_input else (
+                transaction.category if effective_type == transaction.transaction_type else None
+            )
         )
-    )
 
-    date_input = input("New date (YYYY-MM-DD): ").strip()
-    new_date = validate_date(date_input) if date_input else None
+        date_input = input("New date (YYYY-MM-DD): ").strip()
+        new_date = validate_date(date_input) if date_input else None
 
-    description_input = input("New description: ").strip()
-    new_description = validate_description(description_input) if description_input else None
+        description_input = input("New description: ").strip()
+        new_description = validate_description(description_input) if description_input else None
 
-    updated = manager.update_transaction(
-        transaction_id,
-        transaction_type=new_type,
-        amount=new_amount,
-        category=new_category,
-        date=new_date,
-        description=new_description
-    )
-    print("Transaction updated successfully." if updated else "Transaction not found.")
+        updated = manager.update_transaction(
+            transaction_id, transaction_type=new_type, amount=new_amount,
+            category=new_category, date=new_date, description=new_description
+        )
+        print("Transaction updated successfully." if updated else "Transaction not found.")
+    except ValueError as error:
+        print(f"Update cancelled: {error}")
 
 
 def delete_transaction(manager):
@@ -168,8 +160,8 @@ def delete_transaction(manager):
         f"Delete {transaction_id} ({transaction.transaction_type}, ₹{transaction.amount})? (y/n): "
     ).strip().lower()
     if confirmation == "y":
-        if manager.delete_transaction(transaction_id):
-            print("Transaction deleted successfully.")
+        print("Transaction deleted successfully." if manager.delete_transaction(transaction_id)
+              else "Transaction not found.")
     else:
         print("Deletion cancelled.")
 
@@ -182,16 +174,13 @@ def monthly_report(manager):
 
 def show_menu():
     print("\n========== PERSONAL FINANCE & EXPENSE MANAGEMENT ==========")
-    print("1. Add transaction")
-    print("2. View transactions")
-    print("3. Search transaction")
-    print("4. Update transaction")
-    print("5. Delete transaction")
-    print("6. Financial summary")
-    print("7. Category-wise expense report")
-    print("8. Monthly summary report")
-    print("9. Highest expense")
-    print("10. Exit")
+    for line in (
+        "1. Add transaction", "2. View transactions", "3. Search transaction",
+        "4. Update transaction", "5. Delete transaction", "6. Financial summary",
+        "7. Category-wise expense report", "8. Monthly summary report",
+        "9. Highest expense", "10. Exit"
+    ):
+        print(line)
 
 
 def main():
@@ -210,7 +199,7 @@ def main():
         "6": lambda: display_financial_summary(manager),
         "7": lambda: display_category_report(manager),
         "8": lambda: monthly_report(manager),
-        "9": lambda: display_highest_expense(manager)
+        "9": lambda: display_highest_expense(manager),
     }
 
     while True:
